@@ -1,0 +1,68 @@
+# Compila o nels-chat (Mac Apple Silicon + Windows) a partir do repositório PRIVADO e publica aqui.
+# Este repositório é público, então o Actions não gasta a cota do plano.
+# Disparo manual: Actions > build > Run workflow, com a tag (ex.: v0.6.0) que já existe no repositório do código.
+# Só roda por disparo manual (nunca por pull request), então ninguém de fora recebe os segredos.
+# Segredos: CODE_TOKEN (leitura do repositório do código), TAURI_SIGNING_PRIVATE_KEY (chave do atualizador).
+# Variáveis: VITE_TOKEN_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (endereços e chave PÚBLICOS do app).
+# O banco (migrações) e o worker da Cloudflare não passam por aqui.
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag do código a compilar (ex.: v0.6.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target aarch64-apple-darwin
+          - os: windows-latest
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Cleber-Sanches/nels-chat
+          ref: ${{ inputs.tag }}
+          token: ${{ secrets.CODE_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: release-${{ matrix.os }}
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          VITE_TOKEN_URL: ${{ vars.VITE_TOKEN_URL }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        with:
+          tagName: v__VERSION__
+          releaseName: nels-chat v__VERSION__
+          releaseBody: Baixe o instalador do seu sistema abaixo. Quem já tem o app recebe o aviso de atualização sozinho.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
