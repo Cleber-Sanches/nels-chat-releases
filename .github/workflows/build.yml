@@ -4,7 +4,9 @@
 # Só roda por disparo manual (nunca por pull request), então ninguém de fora recebe os segredos.
 # Segredos: CODE_TOKEN (leitura do repositório do código), TAURI_SIGNING_PRIVATE_KEY (chave do atualizador).
 # Variáveis: VITE_TOKEN_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (endereços e chave PÚBLICOS do app).
-# O banco (migrações) e o worker da Cloudflare não passam por aqui.
+# O banco: o job migrate aplica em produção só as migrações que ainda não rodaram, ANTES de compilar (se falhar, o app não sai).
+# Segredo extra: SUPABASE_DB_URL (Supabase > Connect > Session pooler, com a senha do banco no lugar de [YOUR-PASSWORD]).
+# O worker da Cloudflare não passa por aqui.
 name: build
 
 on:
@@ -18,7 +20,30 @@ permissions:
   contents: write
 
 jobs:
+  # Aplica no banco de produção só as migrações que ainda não rodaram
+  migrate:
+    runs-on: ubuntu-latest
+    env:
+      DB: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Cleber-Sanches/nels-chat
+          ref: ${{ inputs.tag }}
+          token: ${{ secrets.CODE_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Rodadas à mão no SQL Editor (fora do histórico): marca como aplicadas para o push não repetir. Repetir não muda nada.
+      - run: npx supabase migration repair 20261128000000 20261128000100 20261206000700 20261206000800 --status applied --remote="$DB" --yes
+      - name: Mostra o que vai ser aplicado
+        run: npx supabase db push --remote="$DB" --include-all --skip-vault --dry-run
+      - run: npx supabase db push --remote="$DB" --include-all --skip-vault --yes
+
   build:
+    needs: [migrate]
     strategy:
       fail-fast: false
       matrix:
