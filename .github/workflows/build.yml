@@ -15,6 +15,10 @@ on:
       tag:
         description: "Tag do código a compilar (ex.: v0.6.0)"
         required: true
+      so_migrar:
+        description: "Só aplicar as migrações do banco, sem compilar nem lançar versão"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -44,6 +48,7 @@ jobs:
 
   build:
     needs: [migrate]
+    if: ${{ !inputs.so_migrar }}
     strategy:
       fail-fast: false
       matrix:
